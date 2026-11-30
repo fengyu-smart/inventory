@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="盤點領料">
+<meta name="theme-color" content="#1f4e79">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>豐譽 盤點領料</title>
 <style>
   * { box-sizing: border-box; }
@@ -174,7 +180,7 @@
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
   /* ===== 設定：Apps Script 部署網址（/exec） ===== */
-  var API_URL = 'https://script.google.com/macros/s/AKfycbw8CrDItc2WC77UUQS17QgGZFLP5nDMABcSl2kQxuLBQd5vgPVchSEd0fPGaJdvEhbrUw/exec';
+  var API_URL = 'var API_URL = 'https://script.google.com/macros/s/AKfycbw8CrDItc2WC77UUQS17QgGZFLP5nDMABcSl2kQxuLBQd5vgPVchSEd0fPGaJdvEhbrUw/exec';';
 
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
