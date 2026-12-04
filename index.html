@@ -99,12 +99,12 @@
 
 <!-- 維修清單 -->
 <div id="pRwList" class="hidden">
-  <div class="box"><h3>我的機台</h3><div id="rwMine" class="msg">載入中…</div></div>
+  <div class="box"><h3>我的維修件</h3><div id="rwMine" class="msg">載入中…</div></div>
   <div class="box"><h3>待認領</h3><div id="rwFree" class="msg">載入中…</div>
-    <div style="height:12px"></div><button class="primary" id="btnClaim">認領勾選的機台</button></div>
+    <div style="height:12px"></div><button class="primary" id="btnClaim">認領勾選的維修件</button></div>
 </div>
 
-<!-- 維修機台資訊 -->
+<!-- 維修件資訊 -->
 <div id="pRwHead" class="box hidden"></div>
 
 <!-- 掃描（盤點與維修共用） -->
@@ -156,7 +156,7 @@
     </div>
   </div>
 
-  <div class="box" id="pNet"><h3>這台目前用料（領料－退料）</h3><div id="netList" class="msg"></div></div>
+  <div class="box" id="pNet"><h3>這個維修件目前用料（領料－退料）</h3><div id="netList" class="msg"></div></div>
 
   <div class="box"><h3 id="recTitle">我登記的紀錄</h3><div id="myRecs" class="msg">載入中…</div></div>
 
@@ -180,7 +180,7 @@
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
   /* ===== 設定：Apps Script 部署網址（/exec） ===== */
-  var API_URL = 'https://script.google.com/macros/s/AKfycbw8CrDItc2WC77UUQS17QgGZFLP5nDMABcSl2kQxuLBQd5vgPVchSEd0fPGaJdvEhbrUw/exec';
+  var API_URL = '請貼上Apps Script的exec網址';
 
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
@@ -229,12 +229,18 @@
 
   /* ---------- 身分 ---------- */
   me = load();
-  if (me) verify(me.no, true); else { views(['pLogin']); $('hSub').textContent = '請先輸入工號'; }
+  if (me) {
+    // 已記住身分：先顯示畫面，資料在背景載入
+    $('whoTxt').textContent = me.name + '（' + me.no + '）'; show('whoBar', true);
+    if (!START_COUNT && !START_RW) { views(['pHome']); $('hSub').textContent = '載入中…'; $('countHint').textContent = '載入中…'; $('rwHint').textContent = '載入中…'; }
+    verify(me.no, true);
+  } else { views(['pLogin']); $('hSub').textContent = '請先輸入工號'; }
   $('btnLogin').onclick = function () { verify($('empNo').value.trim(), false); };
   function verify(no, silent) {
     if (!no) { $('loginErr').textContent = '請輸入工號'; return; }
-    $('btnLogin').disabled = true; $('loginErr').textContent = '';
+    $('btnLogin').disabled = true; $('loginErr').textContent = ''; $('btnLogin').textContent = '登入中…';
     call('homeInit', no).then(function (d) {
+      $('btnLogin').textContent = '確認';
       return (silent ? Promise.resolve(true) : UI.confirm(d.staff.no + ' ' + d.staff.name + '\n是你本人嗎？')).then(function (ok) {
         $('btnLogin').disabled = false;
         if (!ok) return;
@@ -247,7 +253,7 @@
       });
     }).catch(function (e) {
       store(null); me = null; views(['pLogin']); show('whoBar', false);
-      $('loginErr').textContent = e; $('btnLogin').disabled = false;
+      $('loginErr').textContent = e; $('btnLogin').disabled = false; $('btnLogin').textContent = '確認'; $('hSub').textContent = '請先輸入工號';
     });
   }
   $('switchWho').onclick = function (e) { e.preventDefault(); stopScan(); store(null); me = null; show('whoBar', false); $('empNo').value = ''; $('hTitle').textContent = '豐譽 盤點領料'; $('hSub').textContent = '請先輸入工號'; views(['pLogin']); };
@@ -265,7 +271,7 @@
     $('countHint').textContent = d.counts.length ? '進行中的盤點單 ' + d.counts.length + ' 張' : '目前沒有你的盤點單';
     $('clist').innerHTML = d.counts.map(function (c) { return '<button class="primary" data-c="' + esc(c.id) + '">' + esc(c.name) + '</button>'; }).join('');
     Array.prototype.forEach.call($('clist').querySelectorAll('button[data-c]'), function (b) { b.onclick = function () { openCount(b.getAttribute('data-c')); }; });
-    $('rwHint').textContent = '我的機台 ' + d.rwMine + ' 台｜待認領 ' + d.rwClaimable + ' 台';
+    $('rwHint').textContent = '我的維修件 ' + d.rwMine + ' 件｜待認領 ' + d.rwClaimable + ' 件';
   }
 
   /* ---------- 盤點 ---------- */
@@ -292,11 +298,11 @@
       '<small>專案 ' + esc(u.project) + (u.desc ? '｜' + esc(u.desc) : '') + '</small></div></div>';
   }
   function openRwList() {
-    stopScan(); MODE = ''; $('hTitle').textContent = '維修／整新'; $('hSub').textContent = '點機台進入領料與回報'; views(['pRwList']);
+    stopScan(); MODE = ''; $('hTitle').textContent = '維修／整新'; $('hSub').textContent = '點維修件進入領料與回報'; views(['pRwList']);
     $('rwMine').textContent = '載入中…'; $('rwFree').textContent = '載入中…';
     call('rwMyUnits', me.no).then(function (d) {
-      $('rwMine').innerHTML = d.mine.length ? d.mine.map(function (u) { return unitCard(u, false); }).join('') : '目前沒有你負責的機台';
-      $('rwFree').innerHTML = d.claimable.length ? d.claimable.map(function (u) { return unitCard(u, true); }).join('') : '沒有待認領的機台';
+      $('rwMine').innerHTML = d.mine.length ? d.mine.map(function (u) { return unitCard(u, false); }).join('') : '目前沒有你負責的維修件';
+      $('rwFree').innerHTML = d.claimable.length ? d.claimable.map(function (u) { return unitCard(u, true); }).join('') : '沒有待認領的維修件';
       show('btnClaim', d.claimable.length > 0);
       Array.prototype.forEach.call(document.querySelectorAll('#rwMine .main[data-u]'), function (el) { el.onclick = function () { openUnit(el.getAttribute('data-u')); }; });
       Array.prototype.forEach.call(document.querySelectorAll('#rwFree .main[data-u]'), function (el) {
@@ -306,10 +312,10 @@
   }
   $('btnClaim').onclick = function () {
     var ids = Array.prototype.map.call(document.querySelectorAll('.claimChk:checked'), function (c) { return c.value; });
-    if (!ids.length) { UI.alert('請先勾選要認領的機台'); return; }
-    UI.confirm('確定認領 ' + ids.length + ' 台機台？認領後由你負責領料與回報。').then(function (ok) {
+    if (!ids.length) { UI.alert('請先勾選要認領的維修件'); return; }
+    UI.confirm('確定認領 ' + ids.length + ' 件維修件？認領後由你負責領料與回報。').then(function (ok) {
       if (!ok) return;
-      call('rwClaim', me.no, ids).then(function () { flash('已認領 ' + ids.length + ' 台'); openRwList(); }).catch(function (e) { UI.alert(e); openRwList(); });
+      call('rwClaim', me.no, ids).then(function () { flash('已認領 ' + ids.length + ' 件'); openRwList(); }).catch(function (e) { UI.alert(e); openRwList(); });
     });
   };
 
@@ -324,10 +330,10 @@
         '<div class="msg">負責人：' + esc(u.ownerName || '尚未認領') + (h.desc ? '<br>內容：' + esc(h.desc) : '') +
         (u.result ? '<br>上次回報：' + esc(u.result) + (u.note ? '（' + esc(u.note) + '）' : '') : '') + '</div>';
       var mine = u.ownerNo === me.no, editable = mine && (u.status === '處理中' || u.status === '待料');
-      if (!mine) { $('pInfo').innerHTML = '這台機台由 ' + esc(u.ownerName || '還沒有人') + ' 負責。<br>請先回清單認領，或請生管改派。'; views(['pRwHead', 'pInfo']); return; }
-      if (!editable) { $('pInfo').textContent = '這台機台已回報完工（' + u.result + '），不能再領料。需要修改請通知生管。'; views(['pRwHead', 'pInfo']); return; }
+      if (!mine) { $('pInfo').innerHTML = '這個維修件由 ' + esc(u.ownerName || '還沒有人') + ' 負責。<br>請先回清單認領，或請生管改派。'; views(['pRwHead', 'pInfo']); return; }
+      if (!editable) { $('pInfo').textContent = '這個維修件已回報完工（' + u.result + '），不能再領料。需要修改請通知生管。'; views(['pRwHead', 'pInfo']); return; }
       setWorkUI(); views(['pRwHead', 'pWork']); renderRw();
-    }).catch(function (e) { $('hTitle').textContent = '無法開啟機台'; $('hSub').textContent = e; });
+    }).catch(function (e) { $('hTitle').textContent = '無法開啟維修件'; $('hSub').textContent = e; });
   }
   function reloadUnit() {
     return call('rwUnit', RW.unit.uid, me.no).then(function (d) { RW = d; renderRw(); });
@@ -371,7 +377,7 @@
     var pre = (k === 'X01' && !f) ? UI.confirm('報廢建議拍一張照片，方便確認原因。\n不拍也可以送出，確定送出嗎？', '直接送出', '回去拍照') : Promise.resolve(true);
     pre.then(function (ok) {
       if (!ok) return;
-      return UI.confirm('回報「' + RW.results[k] + '」？' + (k === 'WAIT' ? '\n待料的機台之後還可以繼續領料。' : '\n回報後就不能再領料。')).then(function (ok2) {
+      return UI.confirm('回報「' + RW.results[k] + '」？' + (k === 'WAIT' ? '\n待料的維修件之後還可以繼續領料。' : '\n回報後就不能再領料。')).then(function (ok2) {
         if (!ok2) return;
         busy = true; $('btnReport').disabled = true; $('rErr').textContent = '';
         return shrink(f).then(function (photo) {
@@ -390,7 +396,7 @@
   function setWorkUI() {
     var rw = MODE === 'rw';
     show('typeBox', rw); show('pNet', rw); show('pReport', rw); show('uPhotoRow', !rw);
-    $('recTitle').textContent = rw ? '我在這台登記的紀錄' : '我登記的紀錄';
+    $('recTitle').textContent = rw ? '我在這個維修件登記的紀錄' : '我登記的紀錄';
     $('noteLabel').textContent = rw ? '備註（選填）' : '位置／備註（建議填位置）';
     $('qtyNote').placeholder = rw ? '例如：換下的舊品已放不良品區' : '例如：A架上層、二樓、外箱破損';
     $('btnUnlisted').textContent = rw ? '主檔查無，手動填寫' : '登記沒有料卡／查不到料號的物品';
@@ -459,6 +465,7 @@
     var it = byCode[code];
     $('search').value = ''; show('sug', false);
     if (!it) { UI.alert('查無料號：' + code + '\n可能是舊料卡或主檔沒有這個料號，請改用「' + $('btnUnlisted').textContent + '」。').then(resumeScan); return; }
+    if (MODE === 'count' && it.noCount) { UI.alert('這是耗材，不需要盤點：\n' + it.code + ' ' + it.name).then(resumeScan); return; }
     (MODE === 'count' ? checkDup(it) : Promise.resolve(true)).then(function (go) { if (!go) { resumeScan(); return; } showQty(it); });
   }
   function checkDup(it) {
