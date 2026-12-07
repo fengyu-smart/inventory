@@ -200,7 +200,7 @@
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var show = function (id, on) { $(id).classList.toggle('hidden', !on); };
   var Q = new URLSearchParams(location.search);
-  var START_COUNT = Q.get('count') || '', START_ITEM = (Q.get('item') || '').toUpperCase(), START_RW = Q.get('rw') || '';
+  var START_COUNT = Q.get('count') || '', START_ITEM = (Q.get('item') || '').toUpperCase(), START_RW = Q.get('rw') || '', START_TX = Q.get('tx') || '';
   var STORE_KEY = 'fy_inv_emp';
   var MODE = '', COUNT_ID = '', COUNT = {}, RW = null, rwType = '領料', TX = null, txMonth = 0;
   var items = [], byCode = {}, me = null, cur = null, scanner = null, scanning = false, paused = false, busy = false;
@@ -246,7 +246,7 @@
   if (me) {
     // 已記住身分：先顯示畫面，資料在背景載入
     $('whoTxt').textContent = me.name + '（' + me.no + '）'; show('whoBar', true);
-    if (!START_COUNT && !START_RW) { views(['pHome']); $('hSub').textContent = '載入中…'; $('countHint').textContent = '載入中…'; $('rwHint').textContent = '載入中…'; }
+    if (!START_COUNT && !START_RW && !START_TX) { views(['pHome']); $('hSub').textContent = '載入中…'; $('countHint').textContent = '載入中…'; $('rwHint').textContent = '載入中…'; }
     verify(me.no, true);
   } else { views(['pLogin']); $('hSub').textContent = '請先輸入工號'; }
   $('btnLogin').onclick = function () { verify($('empNo').value.trim(), false); };
@@ -263,6 +263,7 @@
         show('whoBar', true);
         if (START_COUNT) { var c = START_COUNT; START_COUNT = ''; openCount(c); }
         else if (START_RW) { var r = START_RW; START_RW = ''; openUnit(r); }
+        else if (START_TX) { START_TX = ''; openTx(); }
         else renderHome(d);
       });
     }).catch(function (e) {
@@ -420,6 +421,7 @@
       if (last && d.projects.some(function (p) { return p.code === last; })) $('projSel').value = last;
       txMonth = 0; setMonthBtn();
       setWorkUI(); views(['pWork']); loadRecords();
+      if (START_ITEM) { var it = START_ITEM; START_ITEM = ''; pick(it); }
     }).catch(function (e) { $('hTitle').textContent = '無法開啟領料'; $('hSub').textContent = e; });
   }
   function renderProj(k) {
