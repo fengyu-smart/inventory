@@ -101,6 +101,7 @@
   <div class="tile" id="tileCount"><b>盤點</b><span id="countHint">載入中…</span><div class="clist" id="clist"></div></div>
   <button class="tile" id="tileRw"><b>維修／整新</b><span id="rwHint">載入中…</span></button>
   <button class="tile" id="tileTx"><b>領料／退料</b><span>選專案 → 掃料卡 → 填數量</span></button>
+  <button class="tile" id="tilePr"><b>請購</b><span>掃料卡加入清單，一次送給生管</span></button>
 </div>
 
 <!-- 維修清單 -->
@@ -120,7 +121,7 @@
       <div class="seg"><button id="tIssue" class="on">領料</button><button id="tReturn">退料</button></div>
     </div>
     <div id="projBox" class="hidden" style="margin-bottom:12px">
-      <label style="margin-top:0">專案 *（沒有專案請選備庫）</label>
+      <label style="margin-top:0" id="projLabel">專案 *（沒有專案請選備庫）</label>
       <input id="projSearch" placeholder="輸入專案編號或名稱篩選" autocomplete="off" style="margin-bottom:6px">
       <select id="projSel"></select>
     </div>
@@ -168,6 +169,12 @@
     </div>
   </div>
 
+  <div class="box hidden" id="pCart"><h3>這次要請購的（<span id="cartN">0</span> 項）</h3>
+    <div id="cartList" class="msg">還沒有加入任何料號</div>
+    <label>整張說明（選填）</label><input id="cartNote" placeholder="例如：下週二出工要用">
+    <div id="cartErr" class="err"></div><div style="height:10px"></div>
+    <button class="primary" id="btnCartSend">送出請購給生管</button></div>
+
   <div class="box" id="pNet"><h3>這個維修件目前用料（領料－退料）</h3><div id="netList" class="msg"></div></div>
 
   <div class="box"><h3 id="recTitle">我登記的紀錄</h3>
@@ -202,7 +209,7 @@
   var Q = new URLSearchParams(location.search);
   var START_COUNT = Q.get('count') || '', START_ITEM = (Q.get('item') || '').toUpperCase(), START_RW = Q.get('rw') || '', START_TX = Q.get('tx') || '';
   var STORE_KEY = 'fy_inv_emp';
-  var MODE = '', COUNT_ID = '', COUNT = {}, RW = null, rwType = '領料', TX = null, txMonth = 0;
+  var MODE = '', COUNT_ID = '', COUNT = {}, RW = null, rwType = '領料', TX = null, txMonth = 0, PR = null, cart = [];
   var items = [], byCode = {}, me = null, cur = null, scanner = null, scanning = false, paused = false, busy = false;
 
   if (/\bLine\//i.test(navigator.userAgent)) show('lineWarn', true);
@@ -276,7 +283,7 @@
 
   /* ---------- 首頁 ---------- */
   function goHome() {
-    stopScan(); MODE = ''; RW = null; COUNT_ID = ''; TX = null;
+    stopScan(); MODE = ''; RW = null; COUNT_ID = ''; TX = null; PR = null;
     $('hTitle').textContent = '豐譽 盤點領料'; $('hSub').textContent = '載入中…'; views(['pHome']);
     call('homeInit', me.no).then(renderHome).catch(function (e) { $('hSub').textContent = e; });
   }
@@ -383,7 +390,7 @@
   function setType(t) {
     rwType = t; $('tIssue').classList.toggle('on', t === '領料'); $('tReturn').classList.toggle('on', t === '退料');
     $('btnSubmit').textContent = '送出' + t; $('btnSubmitU').textContent = '送出' + t;
-    if (cur) $('qtyLabel').textContent = t + '數量（' + (cur.unit ? cur.unit + '，' : '') + (cur.decimal ? '可填小數' : '請填整數') + '）';
+    if (cur && MODE !== 'pr') $('qtyLabel').textContent = t + '數量（' + (cur.unit ? cur.unit + '，' : '') + (cur.decimal ? '可填小數' : '請填整數') + '）';
   }
   $('btnReport').onclick = function () {
     if (busy) return;
@@ -417,6 +424,7 @@
       TX = d; setItems(d.items);
       $('hTitle').textContent = '領料／退料'; $('hSub').textContent = '先選專案，再掃料卡';
       $('projSearch').value = ''; renderProj('');
+      if (!d.projects.length) UI.alert('讀不到專案清單。\n請生管確認料號主檔有「專案對照」分頁，且有專案資料。');
       var last = ''; try { last = localStorage.getItem(LAST_PROJ_KEY) || ''; } catch (e) {}
       if (last && d.projects.some(function (p) { return p.code === last; })) $('projSel').value = last;
       txMonth = 0; setMonthBtn();
@@ -478,17 +486,94 @@
     }).catch(function (e) { $('myRecs').textContent = e; });
   }
 
+  /* ---------- 請購 ---------- */
+  $('tilePr').onclick = openPr;
+  function openPr() {
+    stopScan(); MODE = 'pr'; $('hTitle').textContent = '載入中…'; $('hSub').textContent = '';
+    call('prInit', me.no).then(function (d) {
+      PR = d; TX = { projects: d.projects, stockProject: d.stockProject }; setItems(d.items);
+      $('hTitle').textContent = '請購'; $('hSub').textContent = '掃料卡加入清單，最後一次送出給生管';
+      $('projSearch').value = ''; renderProj(''); $('projSel').value = '';
+      setWorkUI(); views(['pWork']); renderCart(); loadRecords();
+    }).catch(function (e) { $('hTitle').textContent = '無法開啟請購'; $('hSub').textContent = e; });
+  }
+  function loadPrStock(it) {
+    var box = $('histBox');
+    if (it.isMC) { box.innerHTML = '耗材：不顯示庫存'; show('histBox', true); return; }
+    box.innerHTML = '查詢庫存中…'; show('histBox', true);
+    call('prStock', it.code).then(function (r) {
+      if (!cur || cur.code !== it.code) return;
+      box.innerHTML = !r ? '' : r.hasBase
+        ? '<div class="hl"><span class="cur">目前庫存</span><span class="cur">' + esc(r.stock) + ' ' + esc(it.unit || '') + '</span></div>'
+        : '尚未設定盤點期初，暫無庫存資料';
+    }).catch(function (e) { box.textContent = e; });
+  }
+  function addCart(it, q, note) {
+    var ex = cart.filter(function (c) { return c.code === it.code; })[0];
+    if (ex) { ex.qty = Math.round((ex.qty + q) * 1000) / 1000; if (note) ex.note = note; }
+    else cart.push({ code: it.code, name: it.name, unit: it.unit, qty: q, note: note || '' });
+    flash('已加入請購清單：' + it.code + ' ' + it.name + ' × ' + (ex ? ex.qty : q));
+    renderCart();
+  }
+  function renderCart() {
+    $('cartN').textContent = cart.length;
+    $('cartList').innerHTML = cart.length ? cart.map(function (c, k) {
+      return '<div class="rec"><div><b>' + esc(c.code) + ' ' + esc(c.name) + '</b><br>' + esc(c.qty) + ' ' + esc(c.unit) + (c.note ? '　' + esc(c.note) : '') + '</div>' +
+        '<button class="small" data-k="' + k + '">移除</button></div>';
+    }).join('') : '還沒有加入任何料號';
+    Array.prototype.forEach.call($('cartList').querySelectorAll('button[data-k]'), function (b) {
+      b.onclick = function () { cart.splice(Number(b.getAttribute('data-k')), 1); renderCart(); };
+    });
+    $('btnCartSend').disabled = !cart.length;
+  }
+  $('btnCartSend').onclick = function () {
+    if (!cart.length || busy) return;
+    UI.confirm('送出 ' + cart.length + ' 項請購給生管？').then(function (ok) {
+      if (!ok) return;
+      busy = true; $('btnCartSend').disabled = true; $('cartErr').textContent = '';
+      call('prSubmit', { empNo: me.no, proj: $('projSel').value, note: $('cartNote').value, lines: cart })
+        .then(function (r) {
+          flash('已送出請購 ' + r.n + ' 項' + (r.mailed ? '，已寄信通知生管' : ''));
+          cart = []; $('cartNote').value = ''; renderCart(); loadPrMine(); window.scrollTo(0, 0);
+        }).catch(function (e) { $('cartErr').textContent = e; })
+        .then(function () { busy = false; $('btnCartSend').disabled = !cart.length; });
+    });
+  };
+  function loadPrMine() {
+    $('myRecs').textContent = '載入中…';
+    call('prMine', me.no).then(function (list) {
+      if (!list.length) { $('myRecs').textContent = '還沒有請購紀錄'; return; }
+      var tagc = { '待處理': 'amber', '已開請購單': 'green', '取消': '' };
+      $('myRecs').innerHTML = list.map(function (r) {
+        return '<div class="rec"><div><b>' + esc(r.code) + ' ' + esc(r.name) + '</b><br>' + esc(r.qty) + ' ' + esc(r.unit) + '　' + esc(r.time.slice(5, 16)) +
+          '<span class="tag ' + (tagc[r.status] || '') + '">' + esc(r.status) + '</span>' +
+          (r.proj || r.note || r.doneNote ? '<br><small>' + esc([r.proj, r.note, r.doneNote].filter(Boolean).join('｜')) + '</small>' : '') + '</div>' +
+          (r.status === '待處理' ? '<button class="small" data-r="' + esc(r.id) + '">取消</button>' : '') + '</div>';
+      }).join('');
+      Array.prototype.forEach.call($('myRecs').querySelectorAll('button[data-r]'), function (b) {
+        b.onclick = function () {
+          UI.confirm('取消這筆請購？').then(function (ok) {
+            if (!ok) return;
+            call('prCancel', me.no, b.getAttribute('data-r')).then(loadPrMine).catch(function (e) { UI.alert(e); });
+          });
+        };
+      });
+    }).catch(function (e) { $('myRecs').textContent = e; });
+  }
+
   /* ---------- 共用：畫面切換 ---------- */
   function setWorkUI() {
-    var rw = MODE === 'rw', tx = MODE === 'tx';
-    show('typeBox', rw || tx); show('projBox', tx); show('monthBox', tx); show('pNet', rw); show('pReport', rw); show('uPhotoRow', !rw);
-    show('boxUnlisted', !tx); show('histBox', false);
-    $('recTitle').textContent = rw ? '我在這個維修件登記的紀錄' : tx ? '我的領退料紀錄' : '我登記的紀錄';
-    $('noteLabel').textContent = (rw || tx) ? '備註（選填）' : '位置／備註（可不填）';
-    $('qtyNote').placeholder = rw ? '例如：換下的舊品已放不良品區' : tx ? '例如：用途、施工位置' : '同一料號放兩處時，寫一下大概位置';
+    var rw = MODE === 'rw', tx = MODE === 'tx', pr = MODE === 'pr';
+    show('typeBox', rw || tx); show('projBox', tx || pr); show('monthBox', tx); show('pNet', rw); show('pReport', rw); show('uPhotoRow', !rw);
+    show('boxUnlisted', !tx && !pr); show('histBox', false); show('pCart', pr);
+    $('projLabel').textContent = pr ? '專案（選填）' : '專案 *（沒有專案請選備庫）';
+    $('recTitle').textContent = rw ? '我在這個維修件登記的紀錄' : tx ? '我的領退料紀錄' : pr ? '我的請購紀錄' : '我登記的紀錄';
+    $('noteLabel').textContent = (rw || tx || pr) ? '備註（選填）' : '位置／備註（可不填）';
+    $('qtyNote').placeholder = rw ? '例如：換下的舊品已放不良品區' : tx ? '例如：用途、施工位置' : pr ? '例如：指定品牌、急用' : '同一料號放兩處時，寫一下大概位置';
     $('btnUnlisted').textContent = rw ? '主檔查無，手動填寫' : '登記沒有料卡／查不到料號的物品';
     setType('領料'); if (!rw) { $('btnSubmit').textContent = '送出'; $('btnSubmitU').textContent = '送出'; }
     show('pQty', false); resetU(); $('search').value = ''; show('sug', false);
+    if (pr) $('btnSubmit').textContent = '加入請購清單';
   }
 
   /* ---------- 連續掃描 ---------- */
@@ -555,7 +640,7 @@
     if (MODE === 'count' && it.noCount) { UI.alert('這是耗材，不需要盤點：\n' + it.code + ' ' + it.name).then(resumeScan); return; }
     if (MODE === 'tx' && it.noCount) { UI.alert('這是耗材，不用登記，直接拿就好：\n' + it.code + ' ' + it.name).then(resumeScan); return; }
     if (MODE === 'tx' && !$('projSel').value) { UI.alert('請先選擇專案（沒有專案請選備庫）').then(resumeScan); return; }
-    (MODE === 'count' ? checkDup(it) : Promise.resolve(true)).then(function (go) { if (!go) { resumeScan(); return; } showQty(it); if (MODE === 'tx') loadHist(it.code); });
+    (MODE === 'count' ? checkDup(it) : Promise.resolve(true)).then(function (go) { if (!go) { resumeScan(); return; } showQty(it); if (MODE === 'tx') loadHist(it.code); if (MODE === 'pr') loadPrStock(it); });
   }
   function checkDup(it) {
     return call('codeRecords', COUNT_ID, it.code).then(function (list) {
@@ -570,9 +655,9 @@
     cur = it;
     $('itemInfo').innerHTML = '<span class="line">' + esc(it.line) + '</span>' + (it.disabled ? '<span class="tag">已停用</span>' : '') +
       '<div class="code">' + esc(it.code) + '</div><div class="name">' + esc(it.name) + '</div>' + (it.spec ? '<div class="spec">' + esc(it.spec) + '</div>' : '');
-    var what = (MODE === 'rw' || MODE === 'tx') ? rwType + '數量' : '實際數量';
+    var what = MODE === 'pr' ? '請購數量' : (MODE === 'rw' || MODE === 'tx') ? rwType + '數量' : '實際數量';
     $('qtyLabel').textContent = what + '（' + (it.unit ? it.unit + '，' : '') + (it.decimal ? '可填小數' : '請填整數') + '）';
-    $('qty').value = (MODE === 'rw' || MODE === 'tx') ? '1' : ''; $('qtyNote').value = ''; $('qtyErr').textContent = '';
+    $('qty').value = (MODE === 'rw' || MODE === 'tx' || MODE === 'pr') ? '1' : ''; $('qtyNote').value = ''; $('qtyErr').textContent = '';
     show('histBox', false);
     $('qty').step = it.decimal ? 'any' : '1';
     show('pQty', true);
@@ -585,6 +670,7 @@
     var v = $('qty').value.trim();
     if (v === '') { $('qtyErr').textContent = '請輸入數量'; return; }
     if (!cur.decimal && Math.floor(Number(v)) !== Number(v)) { $('qtyErr').textContent = '這個單位只能填整數'; return; }
+    if (MODE === 'pr') { addCart(cur, Number(v), $('qtyNote').value); cur = null; show('pQty', false); if (scanning) resumeScan(); return; }
     busy = true; var label = $('btnSubmit').textContent; $('btnSubmit').disabled = true; $('btnSubmit').textContent = '送出中…';
     var p = MODE === 'rw'
       ? call('rwIssue', { uid: RW.unit.uid, empNo: me.no, code: cur.code, qty: v, type: rwType, note: $('qtyNote').value })
@@ -599,7 +685,7 @@
     }).catch(function (e) { $('qtyErr').textContent = e; })
       .then(function () { busy = false; $('btnSubmit').disabled = false; $('btnSubmit').textContent = label; });
   };
-  function loadRecords() { if (MODE === 'rw') reloadUnit(); else if (MODE === 'tx') loadTxMine(); else loadMine(); }
+  function loadRecords() { if (MODE === 'rw') reloadUnit(); else if (MODE === 'tx') loadTxMine(); else if (MODE === 'pr') loadPrMine(); else loadMine(); }
 
   /* ---------- 無料號／手動填寫 ---------- */
   $('btnUnlisted').onclick = function () { show('pUnlisted', true); show('btnUnlisted', false); };
